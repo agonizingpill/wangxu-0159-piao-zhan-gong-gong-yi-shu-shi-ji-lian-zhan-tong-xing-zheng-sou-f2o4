@@ -36,9 +36,12 @@ def invoke(command, body, role, path=None, request_key=None):
     if request_key is not None and (not request_key.isascii() or not 1 <= len(request_key) <= 96):
         raise BusinessError("Invalid idempotency key", 400)
     # Authorization-sensitive reads must see the currently committed policy.
-    if command in getattr(domain, "NO_REPLAY", ()):
+    # They change no domain state, so they run in a snapshot transaction and
+    # record neither a reply nor an audit event.
+    readonly = command in getattr(domain, "NO_REPLAY", ())
+    if readonly:
         request_key = None
-    with storage.transaction(path) as conn:
+    with storage.transaction(path, write=not readonly) as conn:
         if request_key:
             old = conn.execute(
                 "SELECT request_digest,result FROM service_replies WHERE operation=? AND role=? AND request_key=?",
@@ -49,6 +52,8 @@ def invoke(command, body, role, path=None, request_key=None):
                     raise BusinessError("Idempotency key was used with a different body")
                 return json.loads(old["result"])
         outcome = json.loads(canonical(handler(conn, body, role)))
+        if readonly:
+            return outcome
         conn.execute("INSERT INTO service_events(operation,role) VALUES(?,?)", (command, role))
         if request_key:
             conn.execute(

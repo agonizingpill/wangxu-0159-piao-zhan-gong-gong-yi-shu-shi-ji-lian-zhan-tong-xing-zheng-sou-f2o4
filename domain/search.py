@@ -98,7 +98,7 @@ def create(conn, body, role):
     return get(conn, record_id)
 
 
-from domain import fairs,venues,hours,bundles
+from domain import fairs,venues,bundles
 
 def validate(conn,value):
     fair=fairs.get(conn,value['fair_id'])
@@ -112,15 +112,36 @@ def recommend(conn,body,role):
     query=get(conn,body.get('record_id'))
     fair=fairs.get(conn,query['fair_id'])
     desired=bundles.venue_ids(query['venues'])
-    closed=sorted(key for key in desired if not hours.coverage(conn,key,query['day'],query['start'],query['end']))
+    day,start,end=query['day'],query['start'],query['end']
+    statuses={row['record_id']:row['status'] for row in conn.execute(
+        'SELECT record_id,status FROM venues WHERE fair_id=?',(fair['record_id'],))}
+    windows={}
+    for row in conn.execute(
+        "SELECT venue_id,start,end FROM hours WHERE day=? AND status='published' "
+        'AND venue_id IN (SELECT record_id FROM venues WHERE fair_id=?)',
+        (day,fair['record_id'])):
+        windows.setdefault(row['venue_id'],[]).append((row['start'],row['end']))
+    open_day=fairs.covers(fair,day)
+    def covered(key):
+        if not open_day or statuses.get(key)!='open':
+            return False
+        cursor=start
+        for wstart,wend in sorted(windows.get(key,())):
+            if wstart<=cursor<wend:
+                cursor=wend
+            if cursor>=end:
+                return True
+        return False
+    closed=sorted(key for key in desired if not covered(key))
     if closed:
         return {'candidates':[],'closed':closed,'fair_revision':fair['revision']}
     candidates=[]
     rows=conn.execute("SELECT * FROM bundles WHERE fair_id=? AND status='active' AND stock>0 AND cost<=? ORDER BY record_id",(fair['record_id'],query['budget']))
     for row in rows:
         offer=bundles.venue_ids(row['venues'])
-        if not desired<=offer or any(venues.get(conn,key)['status']!='open' for key in offer):
+        if not desired<=offer or any(statuses.get(key)!='open' for key in offer):
             continue
-        candidates.append({'pass':row['record_id'],'cost':row['cost'],'extra':len(offer-desired),'revision':row['revision']})
+        extra=sum(1 for key in offer-desired if covered(key))
+        candidates.append({'pass':row['record_id'],'cost':row['cost'],'extra':extra,'revision':row['revision']})
     candidates.sort(key=lambda row:(row['extra'],row['cost'],row['pass']))
     return {'candidates':candidates,'closed':[],'fair_revision':fair['revision']}

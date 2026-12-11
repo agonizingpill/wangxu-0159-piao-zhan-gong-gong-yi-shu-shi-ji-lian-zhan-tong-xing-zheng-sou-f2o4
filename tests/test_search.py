@@ -34,6 +34,30 @@ class SearchTests(ServiceCase):
         result = invoke('search-passes', {'record_id': 'Q1'}, 'viewer', self.database)
         contains(self, result, {'candidates': [], 'closed': ['V1']})
 
+    def test_extra_ignores_venue_without_window(self):
+        result = invoke('search-passes', {'record_id': 'Q1'}, 'viewer', self.database)
+        contains(self, result, {'candidates': [{'pass': 'B1', 'extra': 0}, {'pass': 'B2', 'extra': 0}]})
+
+    def test_extra_counts_window_covering_the_whole_visit(self):
+        result = invoke('publish-hours', {'record_id': 'H3', 'venue_id': 'V3', 'day': 12, 'start': 12, 'end': 14, 'status': 'published'}, 'operator', self.database)
+        contains(self, result, {'status': 'published'})
+        result = invoke('search-passes', {'record_id': 'Q1'}, 'viewer', self.database)
+        contains(self, result, {'candidates': [{'pass': 'B1', 'extra': 0}, {'pass': 'B2', 'extra': 0}]})
+        result = invoke('publish-hours', {'record_id': 'H3b', 'venue_id': 'V3', 'day': 12, 'start': 10, 'end': 12, 'status': 'published'}, 'operator', self.database)
+        contains(self, result, {'status': 'published'})
+        result = invoke('search-passes', {'record_id': 'Q1'}, 'viewer', self.database)
+        contains(self, result, {'candidates': [{'pass': 'B1', 'extra': 0}, {'pass': 'B2', 'extra': 1}]})
+
+    def test_cancelled_shift_drops_extra_but_pass_still_sells(self):
+        result = invoke('publish-hours', {'record_id': 'H3', 'venue_id': 'V3', 'day': 12, 'start': 11, 'end': 12, 'status': 'published'}, 'operator', self.database)
+        contains(self, result, {'status': 'published'})
+        result = invoke('search-passes', {'record_id': 'Q1'}, 'viewer', self.database)
+        contains(self, result, {'candidates': [{'pass': 'B1', 'extra': 0}, {'pass': 'B2', 'extra': 1}]})
+        result = invoke('close-hours', {'record_id': 'H3', 'expected': 1}, 'operator', self.database)
+        contains(self, result, {'status': 'closed'})
+        result = invoke('search-passes', {'record_id': 'Q1'}, 'viewer', self.database)
+        contains(self, result, {'candidates': [{'pass': 'B1', 'extra': 0}, {'pass': 'B2', 'extra': 0}]})
+
     def test_retired_pass_or_stock_filtered(self):
         result = invoke('update-pass-stock', {'record_id': 'B1', 'expected': 1, 'stock': 0, 'status': 'active'}, 'operator', self.database)
         contains(self, result, {'stock': 0})

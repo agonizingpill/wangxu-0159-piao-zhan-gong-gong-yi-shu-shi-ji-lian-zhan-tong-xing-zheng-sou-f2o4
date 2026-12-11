@@ -20,7 +20,7 @@ API 默认监听 `127.0.0.1:19918`。本地 CLI 操作通过 `python3 -m app com
 - **联合展点**。展点属于一届艺术周，撤展立即去除其参加资格。写入 `add-venue`，查询 `list-venues`，操作 `withdraw-venue`, `participating-venues`。
 - **开放时段**。营业窗区间并集覆盖整个查询时段，空档不允许跨越。写入 `publish-hours`，查询 `list-hours`，操作 `close-hours`。
 - **联展票产品**。票产品显式登记适用展点集合及余票，更新库存需当前版本。写入 `register-pass`，查询 `list-bundles`，操作 `update-pass-stock`。
-- **访展选择请求**。按所有目标展点营业窗及产品覆盖集过滤，最少多余展点和价格优先。写入 `find-pass-request`，查询 `list-search`，操作 `search-passes`。
+- **访展选择请求**。按所有目标展点营业窗及产品覆盖集过滤，最少多余展点和价格优先；多余展点只计请求时段内实际开放的展点。写入 `find-pass-request`，查询 `list-search`，操作 `search-passes`。
 
 ## CLI 示例
 

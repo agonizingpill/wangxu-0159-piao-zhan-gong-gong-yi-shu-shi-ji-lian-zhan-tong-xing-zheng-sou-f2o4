@@ -4,6 +4,35 @@ from tests.support import ServiceCase, contains
 
 
 class HoursTests(ServiceCase):
+    def test_racing_shift_number_opens_one_window(self):
+        import threading
+        body = {'record_id': 'H9', 'day': 13, 'start': 11, 'end': 12, 'status': 'published'}
+        outcomes = []
+
+        def submit(venue_id):
+            try:
+                outcomes.append(('ok', invoke('publish-hours', {'venue_id': venue_id, **body}, 'operator', self.database)))
+            except BusinessError as rejected:
+                outcomes.append(('error', rejected))
+
+        threads = [threading.Thread(target=submit, args=('V1',)), threading.Thread(target=submit, args=('V3',))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        winners = [record for kind, record in outcomes if kind == 'ok']
+        losers = [error for kind, error in outcomes if kind == 'error']
+        self.assertEqual(len(winners), 1, outcomes)
+        self.assertEqual(len(losers), 1, outcomes)
+        self.assertEqual(losers[0].status, 409)
+        self.assertEqual(losers[0].code, 'duplicate')
+        contains(self, winners[0], {'record_id': 'H9', 'revision': 1})
+        replay = invoke('publish-hours', {'venue_id': winners[0]['venue_id'], **body}, 'operator', self.database)
+        contains(self, replay, {'record_id': 'H9', 'revision': 1})
+        result = invoke('list-hours', {'venue_id': winners[0]['venue_id']}, 'viewer', self.database)
+        opened = [item for item in result['items'] if item['record_id'] == 'H9']
+        self.assertEqual(len(opened), 1)
+
     def test_source_record_saved(self):
         result = invoke('publish-hours', {'record_id': 'H4', 'venue_id': 'V1', 'day': 13, 'start': 9, 'end': 16, 'status': 'published'}, 'operator', self.database)
         contains(self, result, {'record_id': 'H4', 'venue_id': 'V1', 'day': 13, 'start': 9, 'end': 16, 'status': 'published'})
